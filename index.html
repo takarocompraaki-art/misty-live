@@ -150,7 +150,7 @@
           <div>• <span class="text-amber-300">Horóscopo:</span> <span class="cmd-word">Leão</span>, <span class="cmd-word">Escorpião</span> ou <span class="cmd-word">15/08</span></div>
           <div>• <span class="text-amber-300">Tarô:</span> <span class="cmd-word">Só carta</span> • <span class="cmd-word">Cartas</span> • <span class="cmd-word">Cruz Celta</span> • <span class="cmd-word">Mesa Real</span></div>
           <div>• <span class="text-amber-300">Oráculos:</span> <span class="cmd-word">Sim ou Não</span> • <span class="cmd-word">2 Signos</span> • <span class="cmd-word">Cristal/Ervas</span> • <span class="cmd-word">Número/Cor/Item</span></div>
-          <div>• <span class="text-amber-300">Biscoito & Temas:</span> <span class="cmd-word">Biscoito</span> / <span class="cmd-word">Sorte/Azar</span> • <span class="cmd-word">Amor</span> • <span class="cmd-word">Dinheiro</span> • <span class="cmd-word">Futuro</span> • <span class="cmd-word">Caminho</span> • <span class="cmd-word">Motivação</span></div>
+          <div>• <span class="text-amber-300">Biscoito & Temas:</span> <span class="cmd-word">Biscoito</span> / <span class="cmd-word">Sorte/Azar</span> • <span class="cmd-word">Love</span> / <span class="cmd-word">Coração</span> • <span class="cmd-word">Dinheiro</span> • <span class="cmd-word">Futuro</span> • <span class="cmd-word">Caminho</span> • <span class="cmd-word">Motivação</span></div>
         </div>
 
         <div class="space-y-2">
@@ -313,7 +313,7 @@
         <button type="button" data-quick="cristais e ervas" class="quick-test-btn bg-teal-700/90 hover:bg-teal-600 py-3.5 px-4 rounded-2xl cursor-pointer">🌿 Cristal/Ervas</button>
         <button type="button" data-quick="numero cor item" class="quick-test-btn bg-sky-700/90 hover:bg-sky-600 py-3.5 px-4 rounded-2xl cursor-pointer">🍀 Número/Cor</button>
         <button type="button" data-quick="biscoito" class="quick-test-btn bg-orange-700/90 hover:bg-orange-600 py-3.5 px-4 rounded-2xl cursor-pointer">🥠 Biscoito</button>
-        <button type="button" data-quick="amor" class="quick-test-btn bg-pink-700/90 hover:bg-pink-600 py-3.5 px-4 rounded-2xl cursor-pointer">💖 Amor</button>
+        <button type="button" data-quick="love" class="quick-test-btn bg-pink-700/90 hover:bg-pink-600 py-3.5 px-4 rounded-2xl cursor-pointer">💖 Love / Coração</button>
         <button type="button" data-quick="dinheiro" class="quick-test-btn bg-emerald-700/90 hover:bg-emerald-600 py-3.5 px-4 rounded-2xl cursor-pointer">💰 Dinheiro</button>
         <button type="button" data-quick="futuro" class="quick-test-btn bg-violet-700/90 hover:bg-violet-600 py-3.5 px-4 rounded-2xl cursor-pointer">🔮 Futuro</button>
         <button type="button" data-quick="caminho" class="quick-test-btn bg-amber-800/90 hover:bg-amber-700 py-3.5 px-4 rounded-2xl cursor-pointer">🧭 Caminho</button>
@@ -842,7 +842,7 @@
       if (/sim\s*ou\s*nao|yes\s*or\s*no|ouija/.test(n)) return { type: 'ouija' };
       if (/cristal|cristais|erva|ervas|crystal|crystals|herb|herbs/.test(n)) return { type: 'herbs_crystals' };
       if (/\b(numero|cor|item|lucky|number|color)\b/.test(n)) return { type: 'lucky_combo' };
-      if (/amor|love/.test(n)) return { type: 'theme_bank', theme: 'amor' };
+      if (/\b(amor|love|coracao|paixao|romance|afeto)\b|[❤️💖💕💗💞💘]/.test(raw.toLowerCase()) || /\b(amor|love|coracao|paixao|romance|afeto)\b/.test(n)) return { type: 'theme_bank', theme: 'amor' };
       if (/dinheiro|money/.test(n)) return { type: 'theme_bank', theme: 'dinheiro' };
       if (/futuro|future/.test(n)) return { type: 'theme_bank', theme: 'futuro' };
       if (/caminho|path/.test(n)) return { type: 'theme_bank', theme: 'caminho' };
@@ -1101,7 +1101,61 @@
       localStorage.removeItem(YEARLY_PHRASES_STORAGE_KEY);
       updateYearlyMemoryUI();
     });
+    /* --- Conexão automática com TikFinity WebSocket (Chat + Entradas ao Vivo) --- */
+    const TIKFINITY_WS_URL = 'ws://localhost:21213/';
+    let tikfinityWs = null;
+    let tikfinityReconnectTimer = null;
+
+    function handleIncomingTikTokEvent(payload) {
+      if (!payload || typeof payload !== 'object') return;
+      const evt = String(payload.event || payload.type || '').toLowerCase();
+      const data = payload.data || payload;
+      const user = data.nickname || data.uniqueId || data.username || 'Visitante';
+
+      if (evt === 'chat' || evt === 'comment') {
+        const msg = String(data.comment || data.message || data.text || '').trim();
+        if (msg) enqueueReading(user, msg);
+      } else if (evt === 'member' || evt === 'join') {
+        enqueueJoinGreeting(user);
+      }
+    }
+
+    function connectTikFinityWS() {
+      if (tikfinityWs && (tikfinityWs.readyState === WebSocket.OPEN || tikfinityWs.readyState === WebSocket.CONNECTING)) return;
+      try {
+        tikfinityWs = new WebSocket(TIKFINITY_WS_URL);
+        tikfinityWs.onopen = () => {
+          const el = document.getElementById('statusLabel');
+          if (el && !state.isReading) {
+            el.textContent = '🟢 Conectado ao TikFinity! Aguardando chat... / Connected to TikFinity!';
+          }
+        };
+        tikfinityWs.onmessage = (event) => {
+          try {
+            const parsed = JSON.parse(event.data);
+            handleIncomingTikTokEvent(parsed);
+          } catch {}
+        };
+        tikfinityWs.onclose = () => {
+          if (tikfinityReconnectTimer) clearTimeout(tikfinityReconnectTimer);
+          tikfinityReconnectTimer = setTimeout(connectTikFinityWS, 4000);
+        };
+        tikfinityWs.onerror = () => {
+          try { tikfinityWs.close(); } catch {}
+        };
+      } catch {
+        if (tikfinityReconnectTimer) clearTimeout(tikfinityReconnectTimer);
+        tikfinityReconnectTimer = setTimeout(connectTikFinityWS, 5000);
+      }
+    }
+
+    // Também escuta eventos enviados via postMessage (ex: extensões/wrappers)
+    window.addEventListener('message', (event) => {
+      if (event && event.data) handleIncomingTikTokEvent(event.data);
+    });
+
     updateYearlyMemoryUI();
+    connectTikFinityWS();
   </script>
 </body>
 </html>
